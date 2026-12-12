@@ -359,6 +359,10 @@ func classify(resp *browser.Response, u *url.URL, pg page, first bool, c *browse
 	switch {
 	case resp.Status == 429 || marker(lower, Markers.RateLimit) && len(pg.posts) == 0:
 		return &reddit.Error{Class: ytdlp.ClassRateLimited, Reason: "rate-limited by Reddit", RetryAfter: retryAfter(resp)}
+	case marker(lower, Markers.Captcha) && len(pg.posts) == 0:
+		// It goes away by itself when the requests stop for a while.
+		return &reddit.Error{Class: ytdlp.ClassRateLimited, Reason: "Reddit asks for a captcha", Hint: reddit.HintCaptcha,
+			RetryAfter: retryAfter(resp)}
 	case marker(lower, Markers.Challenge) && len(pg.posts) == 0:
 		c.Jar().Reset()
 		return &reddit.Error{Class: ytdlp.ClassBlocked, Reason: "Reddit asks for a JavaScript check", Hint: reddit.HintChallenge,

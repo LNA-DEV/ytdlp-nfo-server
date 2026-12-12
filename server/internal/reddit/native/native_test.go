@@ -181,6 +181,7 @@ func TestErrors(t *testing.T) {
 		{200, string(fixture(t, "blocked.html")), ytdlp.ClassBlocked},
 		{403, "<html>Forbidden</html>", ytdlp.ClassBlocked},
 		{429, "", ytdlp.ClassRateLimited},
+		{200, "<html><h1>Prove your humanity</h1><p>Complete the challenge below and let us know you’re a real person.</p></html>", ytdlp.ClassRateLimited},
 		{404, "<html>Sorry, nobody on Reddit goes by that name.</html>", ytdlp.ClassPermanent},
 		{200, "<html>r/x has been banned from Reddit</html>", ytdlp.ClassPermanent},
 		{200, "<html>This community has been quarantined</html>", ytdlp.ClassAuthRequired},

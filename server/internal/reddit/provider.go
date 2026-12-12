@@ -121,6 +121,7 @@ func AsError(err error) *Error {
 const (
 	HintBlocked     = "Reddit blocks this server's network (VPN or datacenter addresses are often blocked). Use Arctic Shift, or route Reddit through another connection (setting proxy)."
 	HintChallenge   = "Reddit answered with a JavaScript check instead of the page, as it does for logged-out visitors. Arctic Shift takes over meanwhile. Turn on \"Answer Reddit's JavaScript check\" in Settings → Reddit."
+	HintCaptcha     = "Reddit asks for a captcha, usually after many requests in a short time or from a VPN address. Native pauses, and Arctic Shift takes over meanwhile."
 	HintAuth        = "Reddit shows this community only to logged-in or verified users. Arctic Shift has it if it is enabled."
 	HintLayout      = "Reddit's page layout changed; the server needs an update. Run reddit-probe to see the page."
 	HintNotFound    = "The subreddit or user does not exist, was banned or is private."

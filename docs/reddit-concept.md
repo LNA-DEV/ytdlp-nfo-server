@@ -163,6 +163,7 @@ The parser uses the tokenizer from `golang.org/x/net/html` (new dependency, Go p
 | Response | Class | Effect |
 |---|---|---|
 | 429, or a 200 with Reddit's rate-limit page | `rate_limited` | Cooldown of native (`Retry-After` if sent, else `rateLimitCooldownMinutes`). Falls through to the next provider. |
+| A 200 with a captcha ("Prove your humanity") | `rate_limited` | As a rate limit: native pauses and the next provider takes over. It was seen after a few requests in quick succession and went away by itself. Native never answers it. |
 | 403, or a 200 with the "blocked by network security" page | `blocked` | Falls through. Resets the cookie jar and pauses native for 30 minutes. Hint: "Reddit blocks this server's network (VPN or datacenter addresses are often blocked). Use Arctic Shift, or route Reddit through another connection (setting `proxy`)." |
 | A 200 with the JavaScript check ([§5.1](#51-requests)) | `blocked` | Answered once if `solveChallenge` is on. Otherwise, or if the answer fails: falls through, resets the cookie jar and pauses native for 30 minutes. The hint names the setting. |
 | Redirect to the login page, a quarantine gate (`isQuarantined` in the page data, or the gate's text; every community page has `"quarantined":false` in its data, so the word alone means nothing), or a page whose posts are withheld (age verification) | `auth_required` | Falls through. Hint: "Reddit shows this community only to logged-in or verified users. Arctic Shift has it if it is enabled." An NSFW blur or 18+ dialog is not a gate: the posts are read through it. |
@@ -637,6 +638,7 @@ With `--fixtures`, it stores the pages and JSON responses with personal texts re
 | Requests of the browser client (captured by the fake Reddit) | Header names and order, client hints, `Sec-Fetch-*` and `Referer` as in [§5.1](#51-requests); User-Agent and client hints of the same version |
 | Cookies across checks | Set by the fake Reddit in one check, sent in the next. Reset after a block |
 | A 200 page without posts and without the empty-state marker | `extractor_broken`, chain falls through |
+| Native answers with a captcha page | `rate_limited`, native paused, not "page layout changed" |
 | Native block page, Arctic Shift enabled | The check succeeds through Arctic Shift. The check log names both providers |
 | Native and Arctic Shift list the same posts in different checks | Images and videos: the same keys, no new entries, no job. A gallery that native lists under its post key and Arctic Shift under its gallery key is downloaded once, and its two entries are merged at that point (`rekeyEntries`). |
 | First check of a subreddit, `firstListing` 100 | 100 backlog entries, no job |

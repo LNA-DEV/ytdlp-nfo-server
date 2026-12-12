@@ -79,6 +79,7 @@ var Markers = struct {
 	Challenge  []string // a JavaScript check instead of the page
 	Blocked    []string
 	RateLimit  []string
+	Captcha    []string // shown after many requests in a short time
 	Banned     []string
 	NotFound   []string
 	Private    []string
@@ -89,6 +90,7 @@ var Markers = struct {
 	Challenge:  []string{`name="js_challenge"`, `name="jsc_token"`},
 	Blocked:    []string{"blocked by network security", "you've been blocked"},
 	RateLimit:  []string{"you've been rate limited", "too many requests"},
+	Captcha:    []string{"prove your humanity"},
 	Banned:     []string{"has been banned", "community is banned"},
 	NotFound:   []string{"community not found", "nobody on reddit goes by that name", "page not found"},
 	Private:    []string{"this community is private", "private community"},

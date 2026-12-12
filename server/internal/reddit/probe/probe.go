@@ -223,6 +223,7 @@ func report(w io.Writer, name, client string, resps []response, posts []reddit.P
 			texts []string
 		}{
 			{"JS challenge", native.Markers.Challenge}, {"block page", native.Markers.Blocked}, {"rate limit", native.Markers.RateLimit},
+			{"captcha", native.Markers.Captcha},
 			{"age gate", native.Markers.AgeGate},
 			{"quarantine", native.Markers.Quarantine}, {"private", native.Markers.Private}, {"banned", native.Markers.Banned},
 			{"not found", native.Markers.NotFound},
