@@ -195,7 +195,7 @@ The parser uses the tokenizer from `golang.org/x/net/html` (new dependency, Go p
   - an unknown subreddit is an empty result. Combined with a native `permanent` error, it is `permanent`.
 - **Removed posts**: Arctic Shift keeps posts that were deleted on Reddit. If their media is gone from `i.redd.it`, the item fails as `permanent` ("removed from Reddit") and is not queued again (subscriptions S3).
   - `removed_by_category` counts as removed only for `deleted`, `author`, `moderator`, `anti_evil_ops`, `community_ops`, `copyright_takedown`, `content_takedown` and `legal`. `automod_filtered` (held for review, often approved later), `reddit` (Reddit's spam filter; such a post was seen in a top list with its media) and unknown categories are not removed: the media decides.
-- **Video IDs**: the `v.redd.it` ID comes from `secure_media` or `media` (`fallback_url`, `dash_url`, `hls_url`), else from `url_overridden_by_dest` or `url`. Only a video post without any of these is listed as `redditpost <id>`.
+- **Video IDs**: the `v.redd.it` ID comes from `secure_media` or `media` (`fallback_url`, `dash_url`, `hls_url`), else from `url_overridden_by_dest` or `url`. Only a video post without any of these is listed as `redditpost <id>`. A GIF can be archived with `is_video` and a `reddit_video` that only names its `preview.redd.it` file: a post whose URL is a file on `i.redd.it` is an image or GIF, not a video.
 
 ## 7. Integration
 
@@ -690,6 +690,7 @@ With `--fixtures`, it stores the pages and JSON responses with personal texts re
 | A post removed by a moderator, on native | Read as removed (banner, title), fails as `permanent` "the post was removed from Reddit", not as a text post |
 | A removed post whose media is already in the library (Arctic Shift still has it) | Skipped, not failed |
 | A video post whose `v.redd.it` ID is only in `url_overridden_by_dest` or `dash_url` | Key `reddit <id>`, not `redditpost` |
+| A GIF that Arctic Shift has with `is_video` | Downloaded as a GIF, key `redditmedia <id>` |
 | `i.redd.it/<name>` without an extension | An image, downloaded |
 | A `v.redd.it` video that answers only an impersonating client | Downloaded on the first try with `--impersonate chrome` |
 | A post URL without its title, a subreddit in another spelling | The script redirect is followed once; later listings ask for the own spelling directly |

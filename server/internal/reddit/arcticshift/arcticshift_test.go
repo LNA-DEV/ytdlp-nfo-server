@@ -186,6 +186,20 @@ func TestRealWorldShapes(t *testing.T) {
 			t.Errorf("%s: removed %v video %q", name, got.Removed, got.VideoID)
 		}
 	}
+
+	// A GIF archived as a video: its reddit_video only names the preview.
+	var a apiPost
+	if err := json.Unmarshal([]byte(`{"id":"g","is_video":true,"post_hint":"image","url":"https://i.redd.it/gif123.gif",
+		"secure_media":{"reddit_video":{"fallback_url":"https://preview.redd.it/gif123.gif?format=mp4&s=x","is_gif":false}}}`), &a); err != nil {
+		t.Fatal(err)
+	}
+	if got := a.post(); got.Kind != reddit.KindGIF || got.MediaKey() != "redditmedia gif123" || got.Media[0].URL != "https://i.redd.it/gif123.gif" {
+		t.Errorf("GIF archived as a video: %+v", got)
+	}
+	// A video without any id stays a video whose media is unknown.
+	if got := (&apiPost{ID: "h", IsVideo: true, URL: "https://www.reddit.com/r/example/comments/h/x/"}).post(); got.Kind != reddit.KindVideo || got.MediaKey() != "" {
+		t.Errorf("video without id: %+v", got)
+	}
 }
 
 // The aggregation's answer is not documented: the usual shapes are read,

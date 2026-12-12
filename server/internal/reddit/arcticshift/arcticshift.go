@@ -484,7 +484,7 @@ func (a *apiPost) post() reddit.Post {
 				p.Media = append(p.Media, m)
 			}
 		}
-	case src.IsVideo || src.redditVideo() != "":
+	case src.redditVideo() != "" || src.IsVideo && !src.directImage():
 		vid := src.redditVideo()
 		p.Kind, p.VideoID = reddit.KindVideo, vid
 		if vid != "" {
@@ -545,6 +545,19 @@ func (a *apiPost) redditVideo() string {
 		}
 	}
 	return ""
+}
+
+// directImage reports whether the post's content is a file on i.redd.it. A
+// GIF post can say is_video there, with a reddit_video that only names the
+// GIF's preview.
+func (a *apiPost) directImage() bool {
+	content := a.URLOverridden
+	if content == "" {
+		content = a.URL
+	}
+	content = strings.ToLower(html.UnescapeString(content))
+	id, _ := reddit.ImageFromURL(content)
+	return id != "" && strings.Contains(content, "://i.redd.it/")
 }
 
 func (a *apiPost) duration() float64 {
