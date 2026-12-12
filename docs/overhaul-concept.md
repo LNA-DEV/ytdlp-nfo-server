@@ -215,7 +215,7 @@ There are two levels of retries:
 
 **Error classification**
 
-`internal/ytdlp` classifies every failed attempt from its `ERROR:` lines, warnings, exit status and HTTP status codes. Specific patterns are matched before generic ones. For example, the extension-allowlist message also contains yt-dlp's generic "please report this issue" text, but it must not be classified as `extractor_broken`.
+`internal/ytdlp` classifies every failed attempt from its `ERROR:` lines, warnings, exit status and HTTP status codes. Specific patterns are matched before generic ones. For example, the extension-allowlist message also contains yt-dlp's generic "please report this issue" text, but it must not be classified as `extractor_broken`. The same goes for certificate, TLS and proxy errors and incomplete reads: yt-dlp adds that text to them too, but they are `transient`.
 
 | Class | Typical signals | Automatic behaviour | Hint shown in the UI |
 |---|---|---|---|
@@ -225,7 +225,7 @@ There are two levels of retries:
 | `blocked` | HTTP 403 on page or API requests, bot challenge pages | **One** retry with impersonation (`--impersonate=""`) if a target is available and impersonation wasn't already used; otherwise fail | "Access denied by the site: try impersonation, cookies or a different network". Shows a separate warning if impersonation is unavailable |
 | `rate_limited` | HTTP 429, "rate-limited" messages, a "confirm you're not a bot" check after a 429 | Per-site cooldown (default 30 min) that also pauses other queued jobs for that site, then retry | "Rate-limited by the site, resuming at 14:35" |
 | `crash` | Python traceback, killed by a signal, unexpected exit without an `ERROR:` line | At most one retry, then fail | "yt-dlp crashed". Action: *Retry with another yt-dlp version* |
-| `transient` | Network errors, timeouts, HTTP 5xx, fragment errors that survived yt-dlp's own retries, failed verify | Backoff retry | The last error line |
+| `transient` | Network errors, certificate errors, timeouts, HTTP 5xx, fragment errors that survived yt-dlp's own retries, failed verify | Backoff retry | The last error line. For a certificate error: check DNS, VPN and proxy |
 | `unknown` | Anything not matched | Retried like `transient`, but with a budget of 2 | The raw last `ERROR:` line, so new patterns can be added to the classifier |
 
 **Retry policy**

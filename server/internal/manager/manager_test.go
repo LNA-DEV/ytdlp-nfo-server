@@ -374,6 +374,24 @@ func TestScenarioTransientThenSuccess(t *testing.T) {
 	}
 }
 
+// A certificate error during the probe (DNS or VPN led to the wrong server)
+// is a network error and retried, although yt-dlp asks to report it as a bug.
+func TestScenarioCertificateErrorRetried(t *testing.T) {
+	v := vid("ce", "Certificate")
+	v.Probe = []scenario.Behavior{{Exit: 1, Stderr: []string{"ERROR: [fake] ce: Unable to download webpage: [SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: self-signed certificate (_ssl.c:1087) (caused by CertificateVerifyError('certificate verify failed')); please report this issue on  <issues> , filling out the appropriate issue template. Confirm you are on the latest version using  yt-dlp -U"}}, {}}
+	w := newWorld(t, &scenario.Scenario{Videos: map[string]scenario.Video{"ce": v}})
+	w.start()
+	j := w.submit(scenario.VideoPrefix+"ce", config.OptionsRequest{})
+	j = w.wait(j.ID, store.JobCompleted, store.JobFailed)
+	log := w.log(j.ID)
+	if j.State != store.JobCompleted || !strings.Contains(log, "(transient: the site's TLS certificate could not be verified)") {
+		t.Fatalf("state=%s\n%s", j.State, log)
+	}
+	if strings.Contains(log, "nightly") {
+		t.Fatalf("a certificate error escalated to another yt-dlp version:\n%s", log)
+	}
+}
+
 // --- further behaviour ---
 
 // A failed item never affects completed siblings (F1).

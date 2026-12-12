@@ -41,6 +41,12 @@ var corpus = []struct {
 	{"ERROR: fragment 17 not found, unable to continue", ClassTransient, false},
 	{"ERROR: Did not get any data blocks", ClassTransient, false},
 	{"ERROR: [Errno 104] Connection reset by peer", ClassTransient, false},
+	// Network errors to which yt-dlp adds its "please report" text.
+	{"ERROR: [generic] abc123: Unable to download webpage: [SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: self-signed certificate (_ssl.c:1087) (caused by CertificateVerifyError('[SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: self-signed certificate (_ssl.c:1087)')); please report this issue on  <issues> , filling out the appropriate issue template. Confirm you are on the latest version using  yt-dlp -U", ClassTransient, false},
+	{"ERROR: unable to download video data: [SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: Hostname mismatch, certificate is not valid for 'captcha.example'. (_ssl.c:1087)", ClassTransient, false},
+	{"ERROR: [example] abc123: Unable to download webpage: [SSL: UNEXPECTED_EOF_WHILE_READING] EOF occurred in violation of protocol (_ssl.c:1087) (caused by SSLError('[SSL: UNEXPECTED_EOF_WHILE_READING] EOF occurred in violation of protocol (_ssl.c:1087)')); please report this issue on  <issues>", ClassTransient, false},
+	{"ERROR: [example] abc123: Unable to download webpage: ('Unable to connect to proxy', OSError('Tunnel connection failed')) (caused by ProxyError('Unable to connect to proxy')); please report this issue on  <issues>", ClassTransient, false},
+	{"ERROR: [example] abc123: Unable to download JSON metadata: 512 bytes read, 1024 more expected (caused by <IncompleteRead: 512 bytes read, 1024 more expected>); please report this issue on  <issues>", ClassTransient, false},
 	{"ERROR: Impersonate target \"chrome\" is not available. Use --list-impersonate-targets to see available targets.", ClassPermanent, false},
 	{"ERROR: Postprocessing: Something nobody has seen before", ClassUnknown, false},
 }
@@ -97,6 +103,18 @@ func TestClassifyResult(t *testing.T) {
 	}
 	if c := Classify(&Result{}); c.Class != ClassNone {
 		t.Fatalf("success classified as %s", c.Class)
+	}
+}
+
+// A certificate error names its likely cause; other network errors show the
+// message itself.
+func TestClassifyCertificateError(t *testing.T) {
+	c := ClassifyMessage("ERROR: [generic] abc123: Unable to download webpage: [SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: self-signed certificate (_ssl.c:1087); please report this issue on  <issues>")
+	if c.Class != ClassTransient || c.Hint != HintCertificate || strings.Contains(c.Reason, "report") {
+		t.Fatalf("got %+v", c)
+	}
+	if c := ClassifyMessage("ERROR: Connection reset by peer"); c.Reason != "Connection reset by peer" || c.Hint != c.Reason {
+		t.Fatalf("got %+v", c)
 	}
 }
 

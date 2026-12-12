@@ -136,7 +136,7 @@ When a site's support breaks in the active version, the server retries once with
 | `rate_limited` | HTTP 429 | site cooldown (default 30 min), then retry |
 | `extractor_broken` | "Unable to extract …" | one retry with the latest nightly |
 | `crash` | Python traceback, killed | at most one retry |
-| `transient` | network errors, 5xx, failed verification | backoff `30 s × 2ⁿ`, max 15 min, up to `MAX_RETRIES` |
+| `transient` | network and certificate errors, 5xx, failed verification | backoff `30 s × 2ⁿ`, max 15 min, up to `MAX_RETRIES` |
 
 A thumbnail or subtitle problem never fails a video; the item completes with a warning and can be repaired with **Re-run extras**.
 

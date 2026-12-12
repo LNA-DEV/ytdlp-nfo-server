@@ -38,8 +38,8 @@ type Classification struct {
 type rule struct {
 	class  Class
 	re     *regexp.Regexp
-	reason string
-	hint   string
+	reason string // empty: the message itself
+	hint   string // empty: the message itself
 	media  bool
 }
 
@@ -67,12 +67,17 @@ const (
 	HintBlocked         = "Access denied by the site: try impersonation, cookies or a different network."
 	HintRateLimited     = "Rate-limited by the site."
 	HintCrash           = "yt-dlp crashed. Try another yt-dlp version."
+	HintCertificate     = "The server that answered could not prove it is this site. Often DNS, a VPN or a proxy leads to the wrong server: check those first."
 )
 
 // Specific patterns come before generic ones: the extension-allowlist
 // message also contains yt-dlp's generic "please report this issue" text
 // but is permanent, not extractor_broken.
 var rules = []rule{
+	// No connection to the site was made, so nothing else in the message
+	// (host names, the "please report this issue" text) says anything.
+	r(ClassTransient, `certificate[ _]verify[ _]failed|CertificateVerifyError`,
+		"the site's TLS certificate could not be verified", HintCertificate),
 	r(ClassPermanent, `extracted extension .* is unusual|will be skipped for safety reasons|unsafe file extension`,
 		"file extension rejected by yt-dlp's safety allowlist",
 		"Not retried automatically. The media file type is not on yt-dlp's allowlist; try a newer yt-dlp version."),
@@ -93,7 +98,7 @@ var rules = []rule{
 	r(ClassBlocked, `HTTP Error 403|403: Forbidden|anti-bot|cloudflare|captcha|bot (check|detection|protection)|access denied|--impersonate|generic:impersonate`,
 		"access denied by the site", HintBlocked),
 	r(ClassTransient, `fragment \d+ not found|unable to download fragment|giving up after \d+ fragment|did not get any data blocks`,
-		"fragment download failed", ""),
+		"", ""),
 	r(ClassPermanent, `private video|video is private|this video is private|private (playlist|account)`, "video is private", HintPermanent),
 	r(ClassPermanent, `\bDRM\b|drm protected|widevine|playready`, "video is DRM-protected", HintPermanent),
 	r(ClassPermanent, `not available (in|from) your (country|location|region)|geo[- ]?restrict|blocked in your country|uploader has not made this video available in your country`,
@@ -106,10 +111,13 @@ var rules = []rule{
 		ReasonNotYetAvailable, HintPermanent),
 	r(ClassPermanent, `video unavailable|this video is (no longer )?(un)?available|has been removed|was removed|been terminated|no longer available|does not exist|HTTP Error 404|HTTP Error 410|404: Not Found|content (is )?not available`,
 		ReasonUnavailable, HintPermanent),
+	// yt-dlp adds its "please report this issue" text to every network error
+	// that is a subclass of its TransportError.
+	r(ClassTransient, `caused by <?(SSLError|ProxyError|IncompleteRead)\b`, "", ""),
 	r(ClassExtractorBroken, `unable to extract|unable to parse|failed to parse|please report this issue|latest version using\s+yt-dlp -U|is this a bug|signature extraction failed|nsig extraction failed|challenge solving failed|could not find js function|unsupported (player|js)`,
 		"site support may be broken in this yt-dlp version", HintExtractorBroken),
 	r(ClassTransient, `timed? ?out|connection (reset|refused|aborted|closed)|temporary failure|name resolution|network is unreachable|no route to host|HTTP Error 5\d\d|IncompleteRead|remote end closed|\bssl\b|eof occurred|unable to download (webpage|json|api)|giving up after|broken pipe|no space left|errno \d+|read error`,
-		"network error", ""),
+		"", ""),
 }
 
 var (
@@ -163,7 +171,7 @@ func ClassifyMessage(msg string) Classification {
 	for _, ru := range rules {
 		if ru.re.MatchString(msg) {
 			c := Classification{Class: ru.class, Reason: ru.reason, Hint: ru.hint, Norm: Normalize(msg), MediaForbidden: ru.media}
-			if c.Reason == "" || c.Class == ClassTransient {
+			if c.Reason == "" {
 				c.Reason = truncate(clean, 200)
 			}
 			if c.Hint == "" {
