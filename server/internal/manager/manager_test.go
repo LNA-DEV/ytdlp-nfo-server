@@ -384,11 +384,29 @@ func TestScenarioCertificateErrorRetried(t *testing.T) {
 	j := w.submit(scenario.VideoPrefix+"ce", config.OptionsRequest{})
 	j = w.wait(j.ID, store.JobCompleted, store.JobFailed)
 	log := w.log(j.ID)
-	if j.State != store.JobCompleted || !strings.Contains(log, "(transient: the site's TLS certificate could not be verified)") {
+	if j.State != store.JobCompleted || !strings.Contains(log, "(transient: the site's TLS certificate could not be verified: self-signed certificate)") {
 		t.Fatalf("state=%s\n%s", j.State, log)
 	}
 	if strings.Contains(log, "nightly") {
 		t.Fatalf("a certificate error escalated to another yt-dlp version:\n%s", log)
+	}
+}
+
+// An expired certificate of a media server: the error names the server and
+// the date, and the job finishes once the certificate is renewed.
+func TestScenarioCertificateExpired(t *testing.T) {
+	expired := time.Date(2026, 1, 2, 3, 4, 0, 0, time.UTC)
+	media := testutil.TLSServer(t, expired, http.NotFoundHandler())
+	v := vid("ex", "Expired")
+	v.MediaURL = media.URL + "/video.mp4"
+	v.Download = []scenario.Behavior{{Exit: 1, Stderr: []string{"ERROR: unable to download video data: [SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: certificate has expired (_ssl.c:1087)"}}, {}}
+	w := newWorld(t, &scenario.Scenario{Videos: map[string]scenario.Video{"ex": v}})
+	w.start()
+	j := w.submit(scenario.VideoPrefix+"ex", config.OptionsRequest{})
+	j = w.wait(j.ID, store.JobCompleted, store.JobFailed)
+	if log := w.log(j.ID); j.State != store.JobCompleted ||
+		!strings.Contains(log, "(transient: the TLS certificate of 127.0.0.1 expired on 2026-01-02 03:04 UTC)") {
+		t.Fatalf("state=%s\n%s", j.State, log)
 	}
 }
 

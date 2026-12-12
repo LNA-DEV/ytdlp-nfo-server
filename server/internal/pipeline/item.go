@@ -305,7 +305,7 @@ func (p *Pipeline) downloadMedia(ctx context.Context, rc *runCtx, it *store.Item
 	it.State = store.ItemDownloading
 	it.YtdlpVersion = rc.bin.ID
 	p.saveItem(it)
-	mediaPath, formatID, err := p.download(ctx, rc, it, dir, sel, formats.AudioOnlySource(meta.Formats))
+	mediaPath, formatID, err := p.download(ctx, rc, it, dir, sel, meta)
 	if err != nil {
 		return "", VerifyResult{}, err
 	}
@@ -370,7 +370,7 @@ func (p *Pipeline) fetchMeta(ctx context.Context, rc *runCtx, it *store.Item, di
 	}
 	p.noteImpersonation(rc, it, res)
 	if !res.OK() {
-		return nil, nil, &attemptFailure{cls: ytdlp.Classify(res)}
+		return nil, nil, &attemptFailure{cls: nameExpired(ctx, ytdlp.Classify(res), rc.proxy, nil, url)}
 	}
 	meta, err := ytdlp.ParseMeta(res.Stdout)
 	if err != nil {
@@ -436,19 +436,25 @@ func (p *Pipeline) checkDisk(rc *runCtx, estimate int64) error {
 
 // download runs the media-only download and returns the media path and the
 // chosen format id.
-func (p *Pipeline) download(ctx context.Context, rc *runCtx, it *store.Item, dir string, sel formats.Selection, audioOnly bool) (string, string, error) {
+func (p *Pipeline) download(ctx context.Context, rc *runCtx, it *store.Item, dir string, sel formats.Selection, meta *ytdlp.Meta) (string, string, error) {
 	resultPath := filepath.Join(dir, ytdlp.ResultFile)
 	os.Remove(resultPath)
 	spec := ytdlp.DownloadSpec{
 		WorkDir: dir, Format: sel.Format, AudioMultistream: sel.AudioMultistream, Sort: sel.Sort,
-		Container: rc.job.Options.Container, AudioOnly: audioOnly, EmbedChapters: rc.settings.Extras.EmbedChapters,
+		Container: rc.job.Options.Container, AudioOnly: formats.AudioOnlySource(meta.Formats), EmbedChapters: rc.settings.Extras.EmbedChapters,
 		SponsorBlockMark: rc.settings.Extras.SponsorBlockMark,
 	}
 	parts := strings.Count(strings.SplitN(sel.Format, "/", 2)[0], "+") + 1
 	files := map[string]int{}
+	var chosen []string
 	res := ytdlp.Run(ctx, ytdlp.Call{
 		Bin: rc.bin.Path, Args: ytdlp.DownloadArgs(spec, rc.callOpts(p)),
-		OnLine: func(l string) { rc.log.Line(l) },
+		OnLine: func(l string) {
+			rc.log.Line(l)
+			if ids := chosenFormats(l); ids != nil {
+				chosen = ids
+			}
+		},
 		OnProgress: func(pr ytdlp.Progress) {
 			_ = failpoint.Check("pipeline:downloading")
 			if _, ok := files[pr.Filename]; !ok {
@@ -462,7 +468,8 @@ func (p *Pipeline) download(ctx context.Context, rc *runCtx, it *store.Item, dir
 	}
 	p.noteImpersonation(rc, it, res)
 	if !res.OK() {
-		return "", "", &attemptFailure{cls: ytdlp.Classify(res)}
+		cls := nameExpired(ctx, ytdlp.Classify(res), rc.proxy, meta.HTTPHeaders, mediaURLs(meta, chosen)...)
+		return "", "", &attemptFailure{cls: cls}
 	}
 	media, formatID := readResult(resultPath, dir)
 	if media == "" {

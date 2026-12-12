@@ -146,7 +146,11 @@ func apply(sc *scenario.Scenario, b scenario.Behavior, args []string) (int, bool
 func videoJSON(v scenario.Video) map[string]any {
 	formats := []map[string]any{}
 	if !v.AudioOnly {
-		formats = append(formats, map[string]any{"format_id": "137", "vcodec": "avc1", "acodec": "none", "filesize": 1000})
+		f := map[string]any{"format_id": "137", "vcodec": "avc1", "acodec": "none", "filesize": 1000}
+		if v.MediaURL != "" {
+			f["url"] = v.MediaURL
+		}
+		formats = append(formats, f)
 	}
 	langs := v.Languages
 	if len(langs) == 0 {

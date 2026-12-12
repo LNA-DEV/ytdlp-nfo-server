@@ -30,6 +30,9 @@ type Classification struct {
 	// MediaForbidden is set for HTTP 403 on the media URL itself: signed
 	// URLs may have expired, so the pipeline re-extracts once first.
 	MediaForbidden bool
+	// CertificateExpired is set when a server's TLS certificate has
+	// expired; the pipeline then looks up whose and when.
+	CertificateExpired bool
 	// FromServer marks an error of the server's own code (the Reddit
 	// providers) rather than of yt-dlp: no yt-dlp escalation applies.
 	FromServer bool
@@ -59,6 +62,13 @@ const ReasonUnavailable = "video is unavailable or was removed"
 // ReasonBotCheck is the reason of a "confirm you're not a bot" check.
 const ReasonBotCheck = "the site requires a signed-in session (bot or age check)"
 
+// Reasons of certificate errors. yt-dlp's own detail ("self-signed
+// certificate") follows the first one.
+const (
+	reasonCertificate        = "the site's TLS certificate could not be verified"
+	reasonCertificateExpired = "a server's TLS certificate has expired"
+)
+
 // Hints shown in the UI per class.
 const (
 	HintPermanent       = "Not retried automatically: this error does not go away by waiting."
@@ -68,6 +78,8 @@ const (
 	HintRateLimited     = "Rate-limited by the site."
 	HintCrash           = "yt-dlp crashed. Try another yt-dlp version."
 	HintCertificate     = "The server that answered could not prove it is this site. Often DNS, a VPN or a proxy leads to the wrong server: check those first."
+
+	HintCertificateExpired = "Only the site can renew the certificate of its server: retry in a few days. If it happens on many sites, check this server's clock."
 )
 
 // Specific patterns come before generic ones: the extension-allowlist
@@ -76,8 +88,10 @@ const (
 var rules = []rule{
 	// No connection to the site was made, so nothing else in the message
 	// (host names, the "please report this issue" text) says anything.
-	r(ClassTransient, `certificate[ _]verify[ _]failed|CertificateVerifyError`,
-		"the site's TLS certificate could not be verified", HintCertificate),
+	r(ClassTransient, `(certificate[ _]verify[ _]failed|CertificateVerifyError|SSL certificate problem).*certificate has expired`,
+		reasonCertificateExpired, HintCertificateExpired),
+	r(ClassTransient, `certificate[ _]verify[ _]failed|CertificateVerifyError|SSL certificate problem`,
+		reasonCertificate, HintCertificate),
 	r(ClassPermanent, `extracted extension .* is unusual|will be skipped for safety reasons|unsafe file extension`,
 		"file extension rejected by yt-dlp's safety allowlist",
 		"Not retried automatically. The media file type is not on yt-dlp's allowlist; try a newer yt-dlp version."),
@@ -126,6 +140,10 @@ var (
 	urlRe    = regexp.MustCompile(`https?://\S+`)
 	digitRe  = regexp.MustCompile(`[0-9]+`)
 	spaceRe  = regexp.MustCompile(`\s+`)
+
+	// certDetailRe finds what is wrong with a certificate, in the messages
+	// of Python's ssl module and of curl (impersonation).
+	certDetailRe = regexp.MustCompile(`(?i)(?:certificate verify failed|SSL certificate problem): (.+?)\.?\s*(?:\(_ssl\.c|\(caused by|\. See http|; please report|$)`)
 )
 
 // CleanMessage strips "ERROR: [extractor] id:" prefixes.
@@ -171,8 +189,15 @@ func ClassifyMessage(msg string) Classification {
 	for _, ru := range rules {
 		if ru.re.MatchString(msg) {
 			c := Classification{Class: ru.class, Reason: ru.reason, Hint: ru.hint, Norm: Normalize(msg), MediaForbidden: ru.media}
-			if c.Reason == "" {
+			switch c.Reason {
+			case "":
 				c.Reason = truncate(clean, 200)
+			case reasonCertificate:
+				if m := certDetailRe.FindStringSubmatch(clean); m != nil {
+					c.Reason += ": " + truncate(m[1], 150)
+				}
+			case reasonCertificateExpired:
+				c.CertificateExpired = true
 			}
 			if c.Hint == "" {
 				c.Hint = truncate(clean, 300)

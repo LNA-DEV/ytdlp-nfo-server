@@ -46,6 +46,7 @@ type Video struct {
 	// without a merge, so --merge-output-format does not apply.
 	Single     string `json:"single,omitempty"`
 	SizeBytes  int64  `json:"sizeBytes,omitempty"`
+	MediaURL   string `json:"mediaUrl,omitempty"`   // url of the video format
 	ChannelURL string `json:"channelUrl,omitempty"` // channel_url in the metadata
 	UploadDate string `json:"uploadDate,omitempty"` // YYYYMMDD (default 20240102)
 	Timestamp  int64  `json:"timestamp,omitempty"`  // in listings

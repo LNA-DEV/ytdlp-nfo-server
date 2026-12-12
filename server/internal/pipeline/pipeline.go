@@ -465,7 +465,10 @@ func (p *Pipeline) probe(ctx context.Context, rc *runCtx) (scheduler.Outcome, bo
 			}
 			cls = ytdlp.Classification{Class: ytdlp.ClassUnknown, Reason: err.Error(), Norm: "unparsable probe output"}
 		} else {
-			cls = ytdlp.Classify(res)
+			cls = nameExpired(ctx, ytdlp.Classify(res), rc.proxy, nil, job.URL)
+			if ctx.Err() != nil {
+				return p.stop(ctx, rc), false
+			}
 		}
 		job.Attempts++
 		sit := scheduler.Situation{

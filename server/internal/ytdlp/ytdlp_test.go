@@ -113,6 +113,23 @@ func TestClassifyCertificateError(t *testing.T) {
 	if c.Class != ClassTransient || c.Hint != HintCertificate || strings.Contains(c.Reason, "report") {
 		t.Fatalf("got %+v", c)
 	}
+	for msg, want := range map[string]string{
+		"ERROR: [generic] abc123: Unable to download webpage: [SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: self-signed certificate (_ssl.c:1087) (caused by CertificateVerifyError('x')); please report this issue on  <issues>": "self-signed certificate",
+		"ERROR: unable to download video data: [SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: Hostname mismatch, certificate is not valid for 'media.example'. (_ssl.c:1087)":                                                      "Hostname mismatch, certificate is not valid for 'media.example'",
+		"ERROR: unable to download video data: Failed to perform, curl: (60) SSL certificate problem: unable to get local issuer certificate. See https://curl.se/libcurl/c/libcurl-errors.html first for more details.":                        "unable to get local issuer certificate",
+	} {
+		if c := ClassifyMessage(msg); c.Class != ClassTransient || c.Reason != reasonCertificate+": "+want || c.Hint != HintCertificate || c.CertificateExpired {
+			t.Errorf("%s\ngot %+v", msg, c)
+		}
+	}
+	for _, msg := range []string{
+		"ERROR: unable to download video data: [SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: certificate has expired (_ssl.c:1087)",
+		"ERROR: unable to download video data: Failed to perform, curl: (60) SSL certificate problem: certificate has expired. See https://curl.se/libcurl/c/libcurl-errors.html first for more details.",
+	} {
+		if c := ClassifyMessage(msg); c.Class != ClassTransient || c.Reason != reasonCertificateExpired || c.Hint != HintCertificateExpired || !c.CertificateExpired {
+			t.Errorf("%s\ngot %+v", msg, c)
+		}
+	}
 	if c := ClassifyMessage("ERROR: Connection reset by peer"); c.Reason != "Connection reset by peer" || c.Hint != c.Reason {
 		t.Fatalf("got %+v", c)
 	}
