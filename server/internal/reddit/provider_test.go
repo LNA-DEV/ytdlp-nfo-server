@@ -12,6 +12,7 @@ import (
 type stubProvider struct {
 	name, site string
 	err        *Error
+	post       *Post // what Post returns, instead of a post with only its id
 	calls      int
 }
 
@@ -28,6 +29,9 @@ func (s *stubProvider) Post(_ context.Context, id, _ string) (*Post, error) {
 	s.calls++
 	if s.err != nil {
 		return nil, s.err
+	}
+	if s.post != nil {
+		return s.post, nil
 	}
 	return &Post{ID: id}, nil
 }
@@ -151,5 +155,70 @@ func TestChainTemporaryFailure(t *testing.T) {
 	arctic.err = &Error{Class: ytdlp.ClassRateLimited, Reason: "slow down", RetryAfter: time.Minute}
 	if _, _, err := chain.Post(context.Background(), "abc", ""); err.Class != ytdlp.ClassRateLimited || err.RetryAfter != time.Minute {
 		t.Fatalf("rate limit: %+v", err)
+	}
+}
+
+// Native has the post but not its images: Arctic Shift supplies them.
+func TestChainPostWithMedia(t *testing.T) {
+	now := time.Date(2026, 10, 28, 12, 0, 0, 0, time.UTC)
+	cooldowns := map[string]time.Time{}
+	gallery := func(media ...Media) *Post { return &Post{ID: "abc", Kind: KindGallery, Media: media} }
+	native := &stubProvider{name: "native", site: "reddit-native", post: gallery()}
+	arctic := &stubProvider{name: "arcticshift", site: "arctic-shift", post: gallery(Media{MediaID: "m1"}, Media{MediaID: "m2"})}
+	chain := &Chain{Providers: []Provider{native, arctic}, Now: func() time.Time { return now }, DefaultCooldown: 30 * time.Minute,
+		Cooldown: func(s string) time.Time { return cooldowns[s] }, SetCooldown: func(s string, u time.Time) { cooldowns[s] = u }}
+	ctx := context.Background()
+	post, name, err := chain.PostWithMedia(ctx, "abc", "")
+	if err != nil || name != "arcticshift" || len(post.Media) != 2 || post.Provider != "arcticshift" {
+		t.Fatalf("%v %s %+v", err, name, post)
+	}
+	// Without downloading, the post as native has it is enough.
+	if _, name, err := chain.Post(ctx, "abc", ""); err != nil || name != "native" {
+		t.Fatalf("post: %v %s", err, name)
+	}
+	if len(cooldowns) != 0 {
+		t.Fatalf("missing media paused a provider: %v", cooldowns)
+	}
+
+	// Nobody has the images, or Arctic Shift doesn't know the post.
+	arctic.post = gallery()
+	if post, _, err := chain.PostWithMedia(ctx, "abc", ""); post != nil || err == nil || err.Class != ytdlp.ClassUnknown || err.Reason != ReasonMediaMissing {
+		t.Fatalf("no media: %+v %+v", post, err)
+	}
+	arctic.err = &Error{Class: ytdlp.ClassPermanent, Reason: "the post does not exist"}
+	if _, _, err := chain.PostWithMedia(ctx, "abc", ""); err == nil || err.Class != ytdlp.ClassUnknown || err.Reason != ReasonMediaMissing {
+		t.Fatalf("not archived: %+v", err)
+	}
+
+	// Arctic Shift is rate-limited, then paused: worth a retry after the
+	// pause, but no rate limit of the site, which would stop other posts.
+	arctic.err = &Error{Class: ytdlp.ClassRateLimited, Reason: "slow down", RetryAfter: 10 * time.Minute}
+	for _, reason := range []string{"slow down", "arcticshift is paused until 12:10"} {
+		_, _, err := chain.PostWithMedia(ctx, "abc", "")
+		if err == nil || err.Class != ytdlp.ClassTransient || err.RetryAfter != 10*time.Minute ||
+			err.Reason != ReasonMediaMissing+" (arcticshift: "+reason+")" {
+			t.Fatalf("%s: %+v", reason, err)
+		}
+	}
+}
+
+func TestMediaMissing(t *testing.T) {
+	for name, c := range map[string]struct {
+		p    Post
+		want bool
+	}{
+		"gallery without images": {Post{Kind: KindGallery}, true},
+		"gallery":                {Post{Kind: KindGallery, Media: []Media{{MediaID: "a"}}}, false},
+		"video without id":       {Post{Kind: KindVideo}, true},
+		"video":                  {Post{Kind: KindVideo, VideoID: "v"}, false},
+		"unknown kind":           {Post{}, true},
+		"crosspost":              {Post{CrosspostParent: "x"}, false},
+		"text":                   {Post{Kind: KindText}, false},
+		"link":                   {Post{Kind: KindLink, Link: "https://example.com/"}, false},
+		"removed gallery":        {Post{Kind: KindGallery, Removed: true}, false},
+	} {
+		if got := c.p.MediaMissing(); got != c.want {
+			t.Errorf("%s: %v", name, got)
+		}
 	}
 }

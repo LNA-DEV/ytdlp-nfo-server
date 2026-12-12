@@ -275,6 +275,13 @@ func TestPolicy(t *testing.T) {
 	if d := p.Decide(rs, Situation{Class: cls(ytdlp.ClassTransient, "reset"), Failures: 4}); d.Retry {
 		t.Fatal("transient retried beyond budget")
 	}
+	// A failure that is known to last waits for its end, without a pause
+	// of the site.
+	c := cls(ytdlp.ClassTransient, "paused")
+	c.RetryAfter = time.Hour
+	if d := p.Decide(&store.RetryState{}, Situation{Class: c, Failures: 1}); !d.Retry || d.Delay != time.Hour || d.Cooldown != 0 {
+		t.Fatalf("retry after: %+v", d)
+	}
 	// Deterministic guard for unknown errors.
 	rs = &store.RetryState{}
 	if d := p.Decide(rs, Situation{Class: cls(ytdlp.ClassUnknown, "weird"), Failures: 1}); !d.Retry {

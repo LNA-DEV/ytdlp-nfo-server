@@ -4,6 +4,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // Class is an error class (§4.7).
@@ -33,6 +34,9 @@ type Classification struct {
 	// CertificateExpired is set when a server's TLS certificate has
 	// expired; the pipeline then looks up whose and when.
 	CertificateExpired bool
+	// RetryAfter is how long a transient failure lasts at least, if known
+	// (a Reddit provider that is paused until then).
+	RetryAfter time.Duration
 	// FromServer marks an error of the server's own code (the Reddit
 	// providers) rather than of yt-dlp: no yt-dlp escalation applies.
 	FromServer bool

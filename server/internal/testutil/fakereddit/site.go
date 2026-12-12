@@ -46,6 +46,10 @@ type Post struct {
 	// NoPreview leaves the preview URLs out of a gallery's Arctic Shift
 	// metadata, so only the MIME type hints at the extension.
 	NoPreview bool
+	// NativeNoMedia makes the native page show the post without its type
+	// and media, as Reddit does for some galleries; ArcticNoMedia leaves a
+	// gallery's images out of Arctic Shift's answer.
+	NativeNoMedia, ArcticNoMedia bool
 	// Slug is the title part of the permalink (default "post").
 	Slug string
 	// Score ranks the post in top, hot, rising and controversial lists.
@@ -381,6 +385,10 @@ func postHTML(p *Post, full bool) string {
 	}
 	kind := p.Kind
 	href := contentHref(p)
+	full = full && !p.NativeNoMedia
+	if p.NativeNoMedia {
+		kind = ""
+	}
 	if p.Original != nil {
 		kind, href = "crosspost", permalink(p.Original)
 	}
@@ -524,8 +532,10 @@ func apiPost(p *Post) map[string]any {
 			}
 			meta[id] = map[string]any{"status": "valid", "e": "Image", "m": mime, "s": s}
 		}
-		m["gallery_data"] = map[string]any{"items": items}
-		m["media_metadata"] = meta
+		if !p.ArcticNoMedia {
+			m["gallery_data"] = map[string]any{"items": items}
+			m["media_metadata"] = meta
+		}
 	case "text":
 		m["is_self"] = true
 	case "link":

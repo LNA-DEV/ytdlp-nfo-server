@@ -59,7 +59,7 @@ func (p *Pipeline) redditChain(rc *runCtx) *reddit.Chain {
 
 func redditFailure(e *reddit.Error) error {
 	return &attemptFailure{cls: ytdlp.Classification{Class: e.Class, Reason: e.Reason, Hint: e.Hint, Norm: ytdlp.Normalize(e.Reason),
-		FromServer: true}}
+		RetryAfter: e.RetryAfter, FromServer: true}}
 }
 
 // serverFailure is a failure of the server's own downloads: yt-dlp's
@@ -113,14 +113,14 @@ func (p *Pipeline) attemptReddit(ctx context.Context, rc *runCtx, it *store.Item
 		if post.Removed {
 			return removed
 		}
-		return failure(ytdlp.ClassUnknown, "the post's media could not be read")
+		return failure(ytdlp.ClassUnknown, reddit.ReasonMediaMissing)
 	}
 	ext, id := post.MediaKeyParts()
 	if id == "" {
 		if post.Removed {
 			return removed
 		}
-		return failure(ytdlp.ClassUnknown, "the post's media could not be read")
+		return failure(ytdlp.ClassUnknown, reddit.ReasonMediaMissing)
 	}
 	keyBefore := it.ArchiveKey
 	it.Extractor, it.VideoID, it.ArchiveKey = ext, id, strings.ToLower(ext)+" "+id
@@ -175,12 +175,13 @@ func (p *Pipeline) followLink(ctx context.Context, rc *runCtx, it *store.Item, t
 
 // fetchPost returns the post of an item, from a fresh post.json or
 // through the provider chain. A crosspost gets the media of its original.
+// A post.json without the media is not used again.
 func (p *Pipeline) fetchPost(ctx context.Context, rc *runCtx, it *store.Item, dir string, refetch bool) (*reddit.Post, error) {
 	path := filepath.Join(dir, PostFile)
 	if fi, err := os.Stat(path); err == nil && !refetch && p.d.Now().Sub(fi.ModTime()) < p.d.MetaMaxAge {
 		if raw, err := os.ReadFile(path); err == nil {
 			var post reddit.Post
-			if json.Unmarshal(raw, &post) == nil && post.ID != "" {
+			if json.Unmarshal(raw, &post) == nil && post.ID != "" && !post.MediaMissing() {
 				return &post, nil
 			}
 		}
@@ -191,7 +192,7 @@ func (p *Pipeline) fetchPost(ctx context.Context, rc *runCtx, it *store.Item, di
 	}
 	rc.log.Printf("Fetching post %s", it.URL)
 	chain := p.redditChain(rc)
-	post, provider, rerr := chain.Post(ctx, t.PostID, t.Subreddit)
+	post, provider, rerr := chain.PostWithMedia(ctx, t.PostID, t.Subreddit)
 	if ctx.Err() != nil {
 		return nil, errStop
 	}
@@ -207,7 +208,7 @@ func (p *Pipeline) fetchPost(ctx context.Context, rc *runCtx, it *store.Item, di
 	}
 	rc.log.Printf("Post %s via %s: %s in r/%s", post.ID, provider, kind, post.Subreddit)
 	if post.Kind == "" && post.CrosspostParent != "" {
-		orig, _, rerr := chain.Post(ctx, post.CrosspostParent, "")
+		orig, _, rerr := chain.PostWithMedia(ctx, post.CrosspostParent, "")
 		if ctx.Err() != nil {
 			return nil, errStop
 		}

@@ -319,3 +319,37 @@ func (c *Chain) Post(ctx context.Context, id, subreddit string) (*Post, string, 
 	}
 	return post, name, err
 }
+
+// ReasonMediaMissing is the error of a post whose media no provider named.
+const ReasonMediaMissing = "the post's media could not be read"
+
+// PostWithMedia fetches one post to download it. A provider that has the
+// post but doesn't name its media falls through like an error, so the next
+// one can supply it. While that one is paused or down, the error is
+// transient, not a rate limit: the others still serve the other posts.
+func (c *Chain) PostWithMedia(ctx context.Context, id, subreddit string) (*Post, string, *Error) {
+	var post *Post
+	missing := false
+	name, err := c.run(ctx, func(ctx context.Context, p Provider) error {
+		ps, err := p.Post(ctx, id, subreddit)
+		switch e := AsError(err); {
+		case e != nil && missing && e.Class == ytdlp.ClassPermanent:
+			// An earlier provider has the post, so it does exist.
+			return &Error{Class: ytdlp.ClassUnknown, Reason: e.Reason}
+		case e != nil:
+			return e
+		case ps.MediaMissing():
+			missing = true
+			return &Error{Class: ytdlp.ClassUnknown, Reason: ReasonMediaMissing}
+		}
+		post = ps
+		return nil
+	})
+	if post != nil {
+		post.Provider = name
+	}
+	if err != nil && missing && err.Class == ytdlp.ClassRateLimited {
+		err.Class = ytdlp.ClassTransient
+	}
+	return post, name, err
+}

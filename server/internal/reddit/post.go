@@ -110,6 +110,19 @@ func (p *Post) MediaKeyParts() (extractor, id string) {
 	return "", ""
 }
 
+// MediaMissing reports whether the post has media that the provider did
+// not name: Reddit leaves the images of some galleries out of its page.
+func (p *Post) MediaMissing() bool {
+	switch p.Kind {
+	case KindText, KindLink:
+		return false
+	case "":
+		return p.CrosspostParent == "" && !p.Removed
+	}
+	_, id := p.MediaKeyParts()
+	return id == "" && !p.Removed
+}
+
 // ListingKey returns the media key if known, else the post key.
 func (p *Post) ListingKey() (extractor, id string) {
 	if e, id := p.MediaKeyParts(); id != "" {

@@ -280,6 +280,45 @@ func TestRedditRetriesWhenArcticIsBack(t *testing.T) {
 	}
 }
 
+// Reddit's page shows some galleries without their images: Arctic Shift
+// supplies them, at once or when its pause is over, and the rest of Reddit
+// goes on meanwhile.
+func TestRedditGalleryWithoutImagesOnNative(t *testing.T) {
+	w, site := redditMediaWorld(t)
+	site.Add(
+		&fakereddit.Post{ID: "gn1", Subreddit: "pics", Title: "Hidden", Kind: "gallery", Media: []string{"h1", "h2"}, NativeNoMedia: true, Created: time.Now()},
+		&fakereddit.Post{ID: "gn2", Subreddit: "pics", Title: "Later", Kind: "gallery", Media: []string{"h3", "h4"}, NativeNoMedia: true, Created: time.Now()},
+		&fakereddit.Post{ID: "gn3", Subreddit: "pics", Title: "Nobody", Kind: "gallery", Media: []string{"h5", "h6"}, NativeNoMedia: true, ArcticNoMedia: true, Created: time.Now()},
+	)
+	j := w.download(postURL("pics", "gn1"), config.OptionsRequest{})
+	if l := w.log(j.ID); j.State != store.JobCompleted || len(w.lib("Hidden [gn1]")) != 3 ||
+		!strings.Contains(l, "native: failed (unknown: the post's media could not be read)") || !strings.Contains(l, "Post gn1 via arcticshift: gallery") {
+		t.Fatalf("%s %s\n%s", j.State, j.Error, l)
+	}
+
+	until := time.Now().Add(1500 * time.Millisecond)
+	w.m.Sched.SetCooldown("arctic-shift", until)
+	j = w.download(postURL("pics", "gn2"), config.OptionsRequest{})
+	l := w.log(j.ID)
+	if j.State != store.JobCompleted || len(w.lib("Later [gn2]")) != 3 || time.Now().Before(until) || strings.Contains(l, "Attempt 2 failed") ||
+		!strings.Contains(l, "Attempt 1 failed (transient: the post's media could not be read (arcticshift: arcticshift is paused until") {
+		t.Fatalf("%s %s\n%s", j.State, j.Error, l)
+	}
+	if cd := w.m.Sched.Status().Cooldowns["reddit.com"]; !cd.IsZero() {
+		t.Fatalf("all of Reddit was paused until %v", cd)
+	}
+
+	// No provider has the images: it fails after asking both again.
+	before := site.Count("arctic-shift.photon-reddit.com", "/api/posts/ids")
+	j = w.download(postURL("pics", "gn3"), config.OptionsRequest{})
+	if j.State != store.JobFailed || !strings.Contains(w.items(j.ID)[0].Error, reddit.ReasonMediaMissing) {
+		t.Fatalf("%s %s\n%s", j.State, j.Error, w.log(j.ID))
+	}
+	if n := site.Count("arctic-shift.photon-reddit.com", "/api/posts/ids") - before; n != 2 {
+		t.Fatalf("Arctic Shift was asked %d times", n)
+	}
+}
+
 // An item that fails before writing anything leaves no empty work dir.
 func TestRedditFailedItemLeavesNoWorkDir(t *testing.T) {
 	w, site := redditMediaWorld(t)

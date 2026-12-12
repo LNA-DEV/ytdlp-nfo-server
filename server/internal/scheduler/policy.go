@@ -151,7 +151,7 @@ func (p Policy) Decide(rs *store.RetryState, s Situation) Decision {
 		if s.Failures > p.MaxRetries {
 			return Decision{Why: fmt.Sprintf("%d retries exhausted", p.MaxRetries)}
 		}
-		return Decision{Retry: true, Delay: p.Backoff(s.Failures)}
+		return Decision{Retry: true, Delay: max(p.Backoff(s.Failures), c.RetryAfter)}
 	default: // unknown
 		budget := p.UnknownBudget
 		if budget <= 0 || budget > p.MaxRetries {
