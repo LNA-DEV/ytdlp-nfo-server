@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math/rand/v2"
 	"net"
 	"net/http"
 	"os"
@@ -95,13 +96,19 @@ type serverProc struct {
 	out  *bytes.Buffer
 }
 
+// freePort returns a port below the usual range of outgoing connections: the
+// health check polls it before the server listens, and a connection that
+// gets the same port as its source would take it ("address already in use").
 func freePort(t *testing.T) string {
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
+	for range 100 {
+		port := fmt.Sprint(20000 + rand.IntN(12000))
+		if l, err := net.Listen("tcp", ":"+port); err == nil {
+			l.Close()
+			return port
+		}
 	}
-	defer l.Close()
-	return fmt.Sprint(l.Addr().(*net.TCPAddr).Port)
+	t.Fatal("no free port")
+	return ""
 }
 
 func startServer(t *testing.T, bin string, env []string, failpoint string) *serverProc {
