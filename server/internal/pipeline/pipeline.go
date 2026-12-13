@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -304,7 +305,7 @@ func (p *Pipeline) header(rc *runCtx) {
 	rc.log.Printf("URL: %s", rc.job.URL)
 }
 
-// stop handles cancellation and shutdown.
+// stop handles cancellation, a pause and shutdown.
 func (p *Pipeline) stop(ctx context.Context, rc *runCtx) scheduler.Outcome {
 	cause := context.Cause(ctx)
 	job := rc.job
@@ -324,8 +325,16 @@ func (p *Pipeline) stop(ctx context.Context, rc *runCtx) scheduler.Outcome {
 		job.FinishedAt = p.d.Now()
 		job.Error, job.ErrorClass, job.Hint = "Cancelled", "", ""
 		p.saveJob(job)
-	default: // shutdown: resume after restart
-		rc.log.Line("--- Interrupted by server shutdown; will resume after restart ---")
+	default: // pause or shutdown: the work dir is kept, the next run resumes
+		paused := errors.Is(cause, scheduler.ErrPaused)
+		if paused && len(items) > 0 && !slices.ContainsFunc(items, func(it *store.Item) bool { return !it.State.Terminal() }) {
+			return p.finishJob(rc, items) // the last item was just finalized
+		}
+		if paused {
+			rc.log.Line("--- Paused; will resume when downloads continue ---")
+		} else {
+			rc.log.Line("--- Interrupted by server shutdown; will resume after restart ---")
+		}
 		for _, it := range items {
 			if it.State.InProgress() && it.State != store.ItemFinalizing {
 				it.State = store.ItemPending
@@ -334,6 +343,9 @@ func (p *Pipeline) stop(ctx context.Context, rc *runCtx) scheduler.Outcome {
 		}
 		job.State = store.JobQueued
 		p.saveJob(job)
+		if paused {
+			return scheduler.Outcome{Kind: scheduler.Requeue}
+		}
 	}
 	return scheduler.Outcome{Kind: scheduler.Finished}
 }
@@ -487,6 +499,9 @@ func (p *Pipeline) probe(ctx context.Context, rc *runCtx) (scheduler.Outcome, bo
 		}
 		if d.Escalate != "" {
 			if !p.escalate(ctx, rc, d.Escalate) {
+				if ctx.Err() != nil { // interrupted while getting the nightly
+					return p.stop(ctx, rc), false
+				}
 				return p.failJob(rc, cls), false
 			}
 			p.saveJob(job)

@@ -864,6 +864,9 @@ func (p *Pipeline) redditPlan(ctx context.Context, rc *runCtx, t reddit.Target) 
 			}
 			items = append(items, it)
 		}
+		if ctx.Err() != nil { // links may be missing: list again after a pause
+			return p.stop(ctx, rc), false
+		}
 		rc.log.Printf("Found %d posts with media in %s via %s (%d without media or with links to other sites left out, %d already in library)",
 			len(items), t.Name(), provider, ignored, skipped)
 		if len(items) == 0 {

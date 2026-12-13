@@ -21,6 +21,9 @@ code, pre, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, m
 .topnav { margin-left: auto; display: flex; gap: .9rem; align-items: center; }
 .topnav a { color: var(--muted); }
 .topnav a.active { color: #fff; }
+.pause-ctl { display: inline-flex; align-items: center; }
+.pause-ctl .btn { font-variant-numeric: tabular-nums; }
+.pause-ctl.paused .btn { border-color: #6b4d14; color: #f0d090; }
 .link-btn { background: none; border: 0; color: var(--muted); cursor: pointer; font: inherit; padding: 0; }
 .link-btn:hover { color: var(--text); }
 
@@ -145,7 +148,7 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: .85rem; }
   .submit-row input { flex-basis: 100%; }
   .job-head { flex-wrap: wrap; }
   .job-side { flex-direction: row; align-items: center; }
-  .topnav { margin-left: 0; width: 100%; }
+  .topnav { margin-left: 0; width: 100%; flex-wrap: wrap; }
 }
 
 /* subscriptions */
@@ -228,3 +231,4 @@ a.tab:hover { text-decoration: none; color: #fff; }
 .entry .band-tag, .entry .warn-tag { margin-left: .3rem; }
 .more label.check { flex-direction: row; font-size: .85rem; color: #bbb; }
 .more .span-all { grid-column: 1 / -1; }
+@media (max-width: 640px) { .pause-ctl .menu-list { right: auto; left: 0; } }

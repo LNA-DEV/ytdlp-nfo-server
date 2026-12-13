@@ -7,6 +7,10 @@
 // jobs (background jobs) together use at most backgroundSlots slots, and
 // give their slot back between two items when they block a startable job
 // of a higher band (ShouldYield).
+//
+// Two pauses are kept apart, so neither ends the other: the automatic one
+// (low disk space) only stops starting jobs, the user's also interrupts the
+// running ones and puts them back into the queue.
 package scheduler
 
 import (
@@ -25,6 +29,8 @@ var (
 	ErrCancelled = errors.New("cancelled by user")
 	ErrShutdown  = errors.New("server shutting down")
 	ErrDeleted   = errors.New("job deleted")
+	// ErrPaused: the run ends with Requeue and continues after the pause.
+	ErrPaused = errors.New("paused by user")
 )
 
 // OutcomeKind tells the scheduler what to do after a job run returns.
@@ -35,7 +41,8 @@ const (
 	Finished OutcomeKind = iota
 	// RetryAt: the job waits for a backoff; re-queue it for At.
 	RetryAt
-	// Requeue: the job could not run now (e.g. low disk space); queue it again.
+	// Requeue: the job could not run now (e.g. low disk space, paused);
+	// queue it again.
 	Requeue
 )
 
@@ -63,7 +70,17 @@ type running struct {
 	cancel context.CancelCauseFunc
 	done   chan struct{}
 	forced bool
+	// dropped: the job was cancelled or deleted, so it is not queued again
+	// whatever its run returns (it may have been interrupted by a pause
+	// before, and then doesn't see the second cause).
+	dropped bool
 }
+
+// Who paused the queue (Status.PausedBy).
+const (
+	PausedByUser   = "user"
+	PausedBySystem = "system"
+)
 
 // Status is a snapshot for the UI.
 type Status struct {
@@ -74,6 +91,7 @@ type Status struct {
 	Background  int                  `json:"background"`    // running background jobs
 	BackgroundN int                  `json:"backgroundMax"` // backgroundSlots
 	Paused      bool                 `json:"paused"`
+	PausedBy    string               `json:"pausedBy,omitempty"` // the user's pause wins over the automatic one
 	PauseReason string               `json:"pauseReason,omitempty"`
 	PauseUntil  time.Time            `json:"pauseUntil,omitzero"`
 	Cooldowns   map[string]time.Time `json:"cooldowns,omitempty"`
@@ -99,6 +117,8 @@ type Scheduler struct {
 	paused      bool
 	pauseReason string
 	pauseUntil  time.Time
+	userPaused  bool
+	userUntil   time.Time // zero: until Resume
 	stopping    bool
 	baseCtx     context.Context
 	// again holds jobs enqueued while their run was still returning (a
@@ -200,6 +220,9 @@ func (s *Scheduler) nextWake() time.Duration {
 	if s.paused && !s.pauseUntil.IsZero() {
 		consider(s.pauseUntil)
 	}
+	if s.userPaused && !s.userUntil.IsZero() {
+		consider(s.userUntil)
+	}
 	return max(time.Until(next), 5*time.Millisecond)
 }
 
@@ -247,13 +270,17 @@ func (s *Scheduler) dispatch() {
 		s.paused, s.pauseReason, s.pauseUntil = false, "", time.Time{}
 		changed = true
 	}
+	if s.userPaused && !s.userUntil.IsZero() && !now.Before(s.userUntil) {
+		s.userPaused, s.userUntil = false, time.Time{}
+		changed = true
+	}
 	for site, until := range s.cooldown {
 		if !now.Before(until) {
 			delete(s.cooldown, site)
 			changed = true
 		}
 	}
-	if !s.paused {
+	if !s.paused && !s.userPaused {
 		// The queue is sorted by band, so every startable job of a higher
 		// band has been started before a background job is considered.
 		for i := 0; i < len(s.queue) && s.unforcedRunning() < s.max; {
@@ -304,7 +331,6 @@ func (s *Scheduler) handleFinished(m finishedMsg) {
 	if s.siteRunning[r.job.Site]--; s.siteRunning[r.job.Site] <= 0 {
 		delete(s.siteRunning, r.job.Site)
 	}
-	cause := context.Cause(r.ctx)
 	r.cancel(nil)
 	close(r.done)
 	again, enqueued := s.again[m.id]
@@ -313,7 +339,7 @@ func (s *Scheduler) handleFinished(m finishedMsg) {
 	case s.stopping:
 	case enqueued:
 		s.insert(again)
-	case cause == nil:
+	case !r.dropped:
 		switch m.out.Kind {
 		case RetryAt:
 			j := r.job
@@ -379,6 +405,7 @@ func (s *Scheduler) Cancel(id int64, cause error) <-chan struct{} {
 			}
 		}
 		if r, ok := s.runs[id]; ok {
+			r.dropped = true
 			r.cancel(cause)
 			go func() { <-r.done; close(done) }()
 			return
@@ -391,7 +418,8 @@ func (s *Scheduler) Cancel(id int64, cause error) <-chan struct{} {
 	return done
 }
 
-// StartNow starts a queued job immediately, bypassing the limits.
+// StartNow starts a queued job immediately, bypassing the limits and a
+// pause.
 func (s *Scheduler) StartNow(id int64) bool {
 	started := false
 	s.do(func() {
@@ -440,7 +468,7 @@ func (s *Scheduler) ShouldYield(id int64) bool {
 	yield := false
 	s.do(func() {
 		r, ok := s.runs[id]
-		if !ok || r.forced || !r.job.Band.Background() || s.paused || s.stopping {
+		if !ok || r.forced || !r.job.Band.Background() || s.paused || s.userPaused || s.stopping {
 			return
 		}
 		now := time.Now()
@@ -491,7 +519,8 @@ func (s *Scheduler) ClearCooldown(site string) {
 	})
 }
 
-// Pause stops starting new jobs until Resume or until (if non-zero).
+// Pause stops starting new jobs until Resume or until (if non-zero). It is
+// the automatic pause: running jobs go on.
 func (s *Scheduler) Pause(reason string, until time.Time) {
 	s.do(func() {
 		s.paused, s.pauseReason, s.pauseUntil = true, reason, until
@@ -499,10 +528,27 @@ func (s *Scheduler) Pause(reason string, until time.Time) {
 	})
 }
 
-// Resume lifts a pause.
+// PauseByUser interrupts the running jobs with ErrPaused, which puts them
+// back into the queue, and starts no job until Resume or until (if
+// non-zero). During a user pause it only changes its end: jobs started with
+// StartNow meanwhile go on.
+func (s *Scheduler) PauseByUser(until time.Time) {
+	s.do(func() {
+		if !s.userPaused {
+			for _, r := range s.runs {
+				r.cancel(ErrPaused)
+			}
+		}
+		s.userPaused, s.userUntil = true, until
+		s.onChange()
+	})
+}
+
+// Resume lifts both pauses.
 func (s *Scheduler) Resume() {
 	s.do(func() {
 		s.paused, s.pauseReason, s.pauseUntil = false, "", time.Time{}
+		s.userPaused, s.userUntil = false, time.Time{}
 		s.onChange()
 	})
 }
@@ -543,7 +589,12 @@ func (s *Scheduler) Status() Status {
 		}
 		st.Max = s.max
 		st.Background, st.BackgroundN = s.backgroundRunning(), s.bgSlots
-		st.Paused, st.PauseReason, st.PauseUntil = s.paused, s.pauseReason, s.pauseUntil
+		switch {
+		case s.userPaused:
+			st.Paused, st.PausedBy, st.PauseUntil = true, PausedByUser, s.userUntil
+		case s.paused:
+			st.Paused, st.PausedBy, st.PauseReason, st.PauseUntil = true, PausedBySystem, s.pauseReason, s.pauseUntil
+		}
 		if len(s.cooldown) > 0 {
 			st.Cooldowns = maps.Clone(s.cooldown)
 		}

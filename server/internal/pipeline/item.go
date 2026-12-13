@@ -154,6 +154,13 @@ func (p *Pipeline) itemFailure(ctx context.Context, rc *runCtx, it *store.Item, 
 			rc.job.Retry.NightlyTried = true
 		}
 		if !p.escalate(ctx, rc, d.Escalate) {
+			if ctx.Err() != nil { // interrupted while getting the nightly: the next run uses it
+				if it.State != store.ItemFinalizing {
+					it.State = store.ItemPending
+				}
+				p.saveItem(it)
+				return false, ""
+			}
 			it.State = store.ItemFailed
 			it.Hint = cls.Hint
 			it.FinishedAt = p.d.Now()

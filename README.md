@@ -40,6 +40,7 @@ A self-hosted download server for [yt-dlp](https://github.com/yt-dlp/yt-dlp) tha
 - **Subscriptions**: watch channels (with a choice of tabs) and playlists. New videos are downloaded automatically or land in an inbox to pick from; existing videos are only downloaded if asked. Checks are cheap and gentle on sites, and automatic downloads always give way to the ones you start by hand.
 - **Reddit** (in testing): images, GIFs, galleries and videos from posts, subreddits and user profiles, without a Reddit account, plus the YouTube, Redgifs, Streamable and Imgur links in them. Pages are read like a logged-out browser does, with Arctic Shift as a fallback; crossposts and identical re-uploads are downloaded only once.
 - **Smart retries**: errors are classified (permanent, blocked, rate-limited, extractor broken, crash, transient). Permanent errors are not retried, backoff is capped at 15 minutes, and every failed attempt is explained in the log.
+- **Pause**: stop all downloads until you resume them, or for a while (5 minutes to 6 hours, or any duration). Running downloads are interrupted and continue where they stopped; a pause outlives a restart.
 - **yt-dlp version manager**: choose stable, nightly or master and a specific version in the UI, with SHA-256 verification, smoke test, auto-update and one-click rollback. Verified builds are bundled in the image, so it works offline on first start.
 - **Impersonation** (`curl_cffi`) per job, per site rule, and as an automatic one-time escalation when a site blocks access.
 - **Site rules** (impersonation, cookies, quality preset, concurrency, rate limit) and **cookie profiles**.
@@ -140,6 +141,10 @@ When a site's support breaks in the active version, the server retries once with
 
 A thumbnail or subtitle problem never fails a video; the item completes with a warning and can be repaired with **Re-run extras**.
 
+### Pausing downloads
+
+**Pause** in the top bar stops all downloads until you click **Resume**; the menu next to it (▾) pauses for a set time, after which downloads continue on their own. Running downloads are interrupted and go back into the queue without using up a retry; an item that is just being moved into the library is finished first. New downloads can still be added and wait in the queue, subscriptions are still checked (to stop that, use **Settings → Subscriptions → Pause all checks**), and **Start now** downloads a single job during the pause.
+
 ### Subscriptions
 
 **Subscriptions → + Add subscription** previews a channel, playlist or video page (a video subscribes to its channel) and lets you choose the tabs (Videos, Shorts, Live), the library and folder, the mode and what happens with the videos that already exist:
@@ -179,6 +184,10 @@ The UI uses `/api/v1` (jobs, events, settings, versions, sites, cookies, tokens,
 curl -X POST http://localhost:8080/api/v1/jobs \
   -H "Authorization: Bearer ytn_…" -H "Content-Type: application/json" \
   -d '{"url": "https://example.com/watch?v=…", "options": {"preset": "compatible"}}'
+
+# Pause all downloads for 30 minutes (without "minutes": until resumed), and resume
+curl -X POST http://localhost:8080/api/v1/system/pause -H "Authorization: Bearer ytn_…" -d '{"minutes": 30}'
+curl -X POST http://localhost:8080/api/v1/system/resume -H "Authorization: Bearer ytn_…"
 
 # Check all subscriptions now (e.g. from cron)
 curl -X POST http://localhost:8080/api/v1/subscriptions/check -H "Authorization: Bearer ytn_…"

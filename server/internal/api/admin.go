@@ -505,9 +505,28 @@ func (s *Server) handleTestURL(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
+// handlePause pauses all downloads for {"minutes": n}; 0 or no body pauses
+// until resumed.
+func (s *Server) handlePause(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Minutes int `json:"minutes"`
+	}
+	if !decode(w, r, &req, 4<<10) {
+		return
+	}
+	st, err := s.m.Pause(r.Context(), req.Minutes)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, st)
+}
+
 func (s *Server) handleResume(w http.ResponseWriter, r *http.Request) {
-	s.m.Sched.Resume()
-	s.m.ClearWarning("disk")
+	if err := s.m.Resume(r.Context()); err != nil {
+		writeErr(w, err)
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 

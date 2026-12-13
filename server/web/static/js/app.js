@@ -1,6 +1,7 @@
 import { api, get, post, onUnauthorized } from './api.js';
 import * as events from './events.js';
-import { h, clear, clock } from './util.js';
+import { h, clear, clock, time } from './util.js';
+import * as pause from './pause.js';
 import { JobsView } from './views/jobs.js';
 import { SettingsView } from './views/settings.js';
 import { DiagnosticsView } from './views/diagnostics.js';
@@ -65,16 +66,18 @@ function renderSystem(sys) {
 
   const banners = clear(document.getElementById('banners'));
   const q = sys.queue || {};
+  pause.render(q);
   if (q.paused) {
-    banners.append(h('div', { class: 'banner warn' },
-      h('span', { class: 'grow' }, `Queue paused: ${q.pauseReason || ''}${q.pauseUntil ? ` (retrying at ${clock(q.pauseUntil)})` : ''}`),
-      h('button', { class: 'btn small', onclick: () => post('/system/resume') }, 'Resume')));
+    const text = q.pausedBy === 'user' ? `Downloads paused${q.pauseUntil ? ` until ${time(q.pauseUntil)}` : ''}`
+      : `Queue paused: ${q.pauseReason || ''}${q.pauseUntil ? ` (retrying at ${clock(q.pauseUntil)})` : ''}`;
+    banners.append(h('div', { class: 'banner warn' }, h('span', { class: 'grow' }, text),
+      h('button', { class: 'btn small', onclick: pause.resume }, 'Resume')));
   }
   for (const [site, until] of Object.entries(q.cooldowns || {})) {
     banners.append(h('div', { class: 'banner warn' }, h('span', { class: 'grow' }, `Rate-limited by ${site}, resuming at ${clock(until)}`)));
   }
   for (const w of sys.warnings || []) {
-    if (w.key === 'disk' && q.paused) continue;
+    if (w.key === 'disk' && q.pausedBy === 'system') continue; // the banner above says it
     banners.append(h('div', { class: 'banner warn' }, h('span', { class: 'grow' }, w.message),
       h('button', { class: 'btn small', onclick: () => api('DELETE', '/system/warnings/' + encodeURIComponent(w.key)) }, 'Dismiss')));
   }

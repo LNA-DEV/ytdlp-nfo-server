@@ -473,6 +473,8 @@ New endpoints live under `/api/v1`. The **legacy routes stay as aliases** for at
 | `GET/POST/DELETE` | `/api/v1/sites`, `/api/v1/cookies`, `/api/v1/tokens` | Rules, cookie profiles, API tokens |
 | `GET` | `/api/v1/archive?q=` · `DELETE /api/v1/archive/{key}` | Archive search / remove |
 | `GET` | `/api/v1/system` | Versions, impersonation targets, disk, health detail |
+| `POST` | `/api/v1/system/pause` | Pause all downloads `{minutes}` (0 or missing: until resumed) |
+| `POST` | `/api/v1/system/resume` | End the pause, also the automatic one for low disk space |
 | `GET` | `/healthz` | Liveness for Docker (no auth) |
 
 ## 10. Persistence and migration

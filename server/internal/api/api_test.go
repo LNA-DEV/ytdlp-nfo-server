@@ -424,3 +424,44 @@ func TestRedditResetRoute(t *testing.T) {
 		t.Fatalf("reset: %d %v", resp.StatusCode, body)
 	}
 }
+
+func TestPauseRoutes(t *testing.T) {
+	srv, _ := newServer(t, "", nil)
+	c := srv.Client()
+	queue := func() map[string]any {
+		_, body := do(t, c, "GET", srv.URL+"/api/v1/system", "", nil)
+		return body["queue"].(map[string]any)
+	}
+	if q := queue(); q["paused"] != false {
+		t.Fatalf("queue: %v", q)
+	}
+	for _, minutes := range []any{-1, 1e9, 1.5, "soon"} {
+		if resp, body := do(t, c, "POST", srv.URL+"/api/v1/system/pause", "", map[string]any{"minutes": minutes}); resp.StatusCode != http.StatusBadRequest {
+			t.Fatalf("minutes %v: %d %v", minutes, resp.StatusCode, body)
+		}
+	}
+	// No body: until resumed.
+	resp, body := do(t, c, "POST", srv.URL+"/api/v1/system/pause", "", nil)
+	if resp.StatusCode != 200 || body["paused"] != true || body["pausedBy"] != "user" || body["pauseUntil"] != nil {
+		t.Fatalf("pause: %d %v", resp.StatusCode, body)
+	}
+	resp, body = do(t, c, "POST", srv.URL+"/api/v1/system/pause", "", map[string]any{"minutes": 30})
+	until, err := time.Parse(time.RFC3339, fmt.Sprint(body["pauseUntil"]))
+	if resp.StatusCode != 200 || err != nil || time.Until(until) < 29*time.Minute {
+		t.Fatalf("pause for 30 minutes: %d %v", resp.StatusCode, body)
+	}
+	if q := queue(); q["paused"] != true || q["pauseUntil"] != body["pauseUntil"] {
+		t.Fatalf("queue: %v", q)
+	}
+	// The add-on can still submit; the job waits.
+	resp, body = do(t, c, "POST", srv.URL+"/api/download", "", map[string]string{"url": scenario.VideoPrefix + "one"})
+	if resp.StatusCode != http.StatusCreated || body["status"] != "queued" {
+		t.Fatalf("submit while paused: %d %v", resp.StatusCode, body)
+	}
+	if resp, _ = do(t, c, "POST", srv.URL+"/api/v1/system/resume", "", nil); resp.StatusCode != 200 {
+		t.Fatalf("resume: %d", resp.StatusCode)
+	}
+	if q := queue(); q["paused"] != false {
+		t.Fatalf("queue after resume: %v", q)
+	}
+}

@@ -80,6 +80,7 @@ type Manager struct {
 	live      map[int64]pipeline.Live
 	warnings  map[string]Warning
 	submitMu  sync.Mutex
+	pauseMu   sync.Mutex // keeps the stored pause and the scheduler's in step
 	stopping  bool
 	ctx       context.Context
 	cancel    context.CancelFunc
@@ -201,6 +202,9 @@ func (m *Manager) Start(ctx context.Context) error {
 	}
 	if err := m.recover(m.ctx); err != nil {
 		return fmt.Errorf("recovery: %w", err)
+	}
+	if err := m.restorePause(m.ctx); err != nil {
+		return fmt.Errorf("restore pause: %w", err)
 	}
 	m.Sched.Start(m.ctx)
 	m.Sched.SetBackgroundSlots(m.Settings.Settings().Subscriptions.BackgroundSlots)
